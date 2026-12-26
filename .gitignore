@@ -11,3 +11,4 @@ __pycache__/
 *.pt
 *.onnx
 queries.json
+outputs/contact.jpg
