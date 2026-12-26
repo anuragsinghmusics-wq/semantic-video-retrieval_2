@@ -10,3 +10,4 @@ index/
 __pycache__/
 *.pt
 *.onnx
+queries.json
