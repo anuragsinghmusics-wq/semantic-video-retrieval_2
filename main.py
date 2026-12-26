@@ -9,6 +9,7 @@ from pathlib import Path
 import time
 import urllib.request
 
+import regions
 import av
 import numpy as np
 import onnxruntime as ort
@@ -126,6 +127,10 @@ def index(videos, out):
     stats.update(total_s=CLOCK()-begin, frames=len(rows), index_bytes=(out/"frames.npz").stat().st_size,
                  preview_bytes=sum((out/f"{i}.jpg").stat().st_size for i in range(len(rows))),
                  max_storage_error=float(abs(features-features.astype(np.float16)).max()))
+    tick = CLOCK()
+    regions.build(out, ids, model, pixels, unit)
+    stats.update(global_s=stats["total_s"], regions_s=CLOCK()-tick,
+                 total_s=CLOCK()-begin, region_bytes=(out/"regions.npz").stat().st_size)
     save(out/"index_metrics.json", stats)
     print(stats)
 
@@ -146,6 +151,9 @@ class Search:
         with np.load(folder / "frames.npz") as db:
             self.x = unit(db["features"].astype(np.float32))
             self.ids, self.times, self.numbers = db["ids"], db["times"], db["numbers"]
+        with np.load(folder / "regions.npz") as db:
+            self.local = unit(db["features"].astype(np.float32))
+            self.owners = db["owners"]
         loaded = CLOCK()
         self.model = encoder("text")
         self.tokenizer = Tokenizer.from_file(asset("tokenizer.json"))
@@ -160,7 +168,10 @@ class Search:
         return unit(self.model.run(["text_embeds"], {"input_ids": tokens})[0])
 
     def scores(self, texts):
-        return self.embed([prompt(t) for t in texts]) @ self.x.T
+        vectors = self.embed([prompt(t) for t in texts])
+        temporal = [bool(re.search(r"\b(before|after)\b", t, re.I)) for t in texts]
+        return regions.fuse(vectors @ self.x.T, vectors @ self.local.T,
+                            self.owners, temporal)
 
     def hit(self, scores, i):
         return dict(video_id=str(self.ids[i]), time_s=float(self.times[i]),

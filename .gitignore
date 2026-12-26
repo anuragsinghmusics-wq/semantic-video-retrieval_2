@@ -12,3 +12,4 @@ __pycache__/
 *.onnx
 queries.json
 outputs/contact.jpg
+contact.jpg

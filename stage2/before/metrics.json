@@ -1,0 +1,57 @@
+{
+  "index": {
+    "load_s": 1.4142110479997427,
+    "decode_rgb_s": 32.1511793410059,
+    "encode_s": 38.60410157799788,
+    "clips": {
+      "V1": {
+        "decoded": 1800,
+        "sampled": 120,
+        "max_grid_error_s": 0.0
+      },
+      "V2": {
+        "decoded": 1800,
+        "sampled": 120,
+        "max_grid_error_s": 0.0
+      },
+      "V3": {
+        "decoded": 1800,
+        "sampled": 120,
+        "max_grid_error_s": 0.0
+      },
+      "V4": {
+        "decoded": 1800,
+        "sampled": 120,
+        "max_grid_error_s": 0.0
+      }
+    },
+    "total_s": 85.56650606499988,
+    "frames": 480,
+    "index_bytes": 504036,
+    "preview_bytes": 32665285,
+    "max_storage_error": 0.00024199485778808594
+  },
+  "index_load_s": 0.008263858000191249,
+  "model_load_s": 0.5424202340000193,
+  "first_batch_ms": 138.73449400034588,
+  "cold_total_s": 0.689444475000073,
+  "single": {
+    "n": 130,
+    "median_ms": 13.716110499899514,
+    "mean_ms": 15.234022738440427,
+    "p95_ms": 23.926858049981092
+  },
+  "batch": {
+    "n": 30,
+    "median_ms": 173.37945899998886,
+    "mean_ms": 171.77805913332426,
+    "p95_ms": 218.24114394999015
+  },
+  "matmul": {
+    "n": 100,
+    "median_ms": 8.772282499876383,
+    "mean_ms": 12.037158060020374,
+    "p95_ms": 29.167955449793226
+  },
+  "batch_agreement": 13
+}

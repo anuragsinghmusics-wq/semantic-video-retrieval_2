@@ -10,43 +10,60 @@ python main.py search --index index --queries queries.json --out answers.json
 
 The first use downloads checksummed weights from [Xenova/clip-vit-base-patch32](https://huggingface.co/Xenova/clip-vit-base-patch32/tree/6b7c523703ae26e39be4b03774966f8571c7f523). Set CLIP_CACHE to a directory containing tokenizer.json, vision_model_quantized.onnx and text_model_quantized.onnx for offline use. Use a fresh index directory for each collection. Search reads only the saved index and text model. It writes contact.jpg beside the answer JSON.
 
-## Reproduce the diagnostics
+## Stage 2 | Search for details
 
-Run these after the two commands above using the Stage 1 packet. Use the pinned environment for exact numerical checks.
+Place all four MP4s in videos/ and combine both local query arrays **before** running the commands above. The helper writes queries.json. Use separate input paths.
 
 ```sh
+python merge_queries.py stage1/queries.json stage2_packet/queries.json
+python main.py index --videos videos --out index
+python main.py search --index index --queries queries.json --out answers.json
 python evaluate.py --index index --queries queries.json
 python verify.py index queries.json
+python -m unittest -v
+python compare.py --index index --queries queries.json
 ```
 
-Evaluation is offline. It writes a separate answer copy, top five hits, best hit per clip, margins, score statistics, profiling and a six-prompt Q05 study in outputs/. Only the study uses the example ID and manually reviewed V2 intervals. Neither the labels nor intervals enter search. Frame numbers are zero-based decoded positions. The search CLI works with arbitrary MP4 stems and query IDs.
+The last command is a reproduction check for the supplied four clips and 13 queries. It compares the new global scores with the frozen answers before generating [paired evidence](stage2/comparison.jpg) and [cross-ranks](stage2/ranks.json). Each side shows the highest-ranked frame. The JSON tracks the union of the top three frames from all three methods, with a score and rank under each. The right column is the new contact sheet. Search also generates a standalone contact.jpg locally.
 
-## Method
+### Experiment and agent log
 
-Sample the first displayed frame at or after each half-second grid point using presentation timestamps relative to the first displayed frame. Two samples per second balance coverage against compute but can miss brief events. Resize the entire frame to 224 square to retain edge details at the expense of distortion. Use CLIP ViT-B/32 quantized ONNX image and text weights, CPUExecutionProvider, four intra-op threads and image batches of eight. Two background workers write bounded preview jobs. Store normalized 512-dimensional vectors as float16 and renormalize in float32 on load. Keep the full query with a fixed surveillance-image prefix. Return the maximum cosine similarity over all frames. Scores are not calibrated probabilities. Stage 1 always returns FOUND.
+Instruction to Codex: run [the frozen checkpoint](https://github.com/anuragsinghmusics-wq/semantic-video-retrieval_2/tree/43765b049e5379d6e865ad805d7a698a93ae51ef) before editing, inspect a miss, and test local evidence. The unchanged CLI searched all four clips before code changes. [Baseline answers](stage2/before/answers.json) and [new answers](answers.json) use the same 480 timestamps. Use the old commit's index and search commands on the same inputs to reproduce the baseline.
 
-## Results and agent log
+Q06 returned a pedestrian in V2. At original resolution in V1 a patterned backpack sits on the right black bench. At full-frame 224 square resolution the pattern spans few pixels. I predicted a tighter view would promote a visible backpack over the parking lot. The V1 frame at 28 s moved from rank 78 to 1, confirmed against the source. This does not establish that the pattern alone caused the improvement.
 
-I asked Codex to reproduce the failure analysis and reduce storage and latency. I checked the output against raw prompts and the earlier target-only approach using the same index.
+### Method
 
-| Query | Raw | Full query with prefix | Visual check |
+PyAV uses presentation times from the first displayed frame, taking the first frame at or after each half-second boundary. Two samples per second limit cost but can miss brief actions. The frozen full-frame encoder resizes to 224 square, which preserves edges but distorts aspect ratio. Model: quantized Xenova CLIP ViT-B/32 ONNX, CPU, four intra-op threads, eight images per batch. Float16 storage, float32 unit normalization for search. Keep the full query with a surveillance-image prefix.
+
+From local previews, index four overlapping central-band squares every ten samples and one square around the strongest grayscale change since the previous sample within each clip. These 668 extra crops share the text and vision encoders with the baseline. A change can also be a shadow or camera motion. Sparse sampling leaves static blind spots.
+
+Let G be global cosine similarity and L the maximum crop similarity for the same frame. Score = G + 0.6 max(0, L − G). Missing crops leave G unchanged. The score is a ranking signal, not a probability. We tried multiple weights on these examples and retained 0.6 for clearer cyclist placement. Unrestricted fusion put a cyclist at 31 s first for Q05 and demoted the pedestrian to rank 5. Queries containing before or after therefore retain G for scene context. This guard does not verify event order. The automated test checks crop ownership, a distractor, multiple crops, a missing crop and this fallback.
+
+### Visual review of top hits (seconds)
+
+| ID | Frozen | Revised | Observation |
 |---|---|---|---|
-| Q01 | V1 22 | V1 30.5 | Rows of indoor seats |
-| Q02 | V2 19.5 | V2 18.5 | White bus passing |
-| Q03 | V2 35.5 | V2 35 | Cyclist between parked cars |
-| Q04 | V2 34 | V1 32.5 | Full-resolution crop confirms person seated on pink bench by windows |
-| Q05 | V2 18.5 | V2 50.5 | Adjacent frames confirm leftward motion after bus and bicycle |
+| Q01 | V3 55 | V1 28 | Waiting area recovered from gym distractor |
+| Q02 | V2 18.5 | V2 18.5 | Bus retained |
+| Q03 | V2 35 | V2 34 | Cyclist visible between cars |
+| Q04 | V1 32.5 | V1 50 | Person seated on pink bench |
+| Q05 | V2 50.5 | V2 50.5 | Earlier pedestrian preserved |
+| Q06 | V2 50.5 | V1 28 | Backpack recovered |
+| Q07 | V2 12 | V2 12 | Hydrant visible above car, base partly hidden |
+| Q08 | V3 55 | V3 50 | Silver dispensers visible |
+| Q09 | V4 5 | V4 1 | Orange packets visible |
+| Q10 | V3 55 | V3 12 | Red top left of chairs, possibly mid-stride. Uncertain |
+| Q11 | V1 32.5 | V1 11.5 | Missed bend over bag in hallway |
+| Q12 | V3 55 | V3 55 | Near drinks, no clear reach |
+| Q13 | V4 0 | V4 7 | Still seated, rise occurs later |
 
-All five prefixed selections looked relevant on this development set. The previous heuristic selected identical timestamps but discarded temporal clauses. Keeping the full wording avoids that information loss. Frame scoring still cannot establish chronology. Test with reversed event order and repeated crossings on new clips before claiming temporal competence.
+Conservative review counts 7 to 9 clear matches out of 13, excluding Q10. Q01 regressed when adding distractors and recovered with crops. No clear earlier wins lost. These are development judgments. A future test should compare successive poses around candidates for actions.
 
-In V2 the raw Q05 scores correlate with the bus-only scores (Pearson +0.538). Removing the trailing clause shifts the winner to 50.5 s and correlation to -0.468. Adding only the prefix to the original gives the same pedestrian and correlation +0.291. This supports sensitivity to wording. The effect may differ on unseen footage.
+### Cost and verification
 
-The experimental padded batch changed Q04 to V2 50.5 s. Padding and dynamic quantization are possible explanations. Compare padded singletons and full-precision inference to isolate them. Production search encodes each query separately so unrelated queries cannot affect the answer.
+[Before](stage2/before/metrics.json) and [after](outputs/metrics.json). Both decoded 7,200 frames with zero observed grid error. The vector files grew from 504,036 to 1,210,200 bytes, plus 32,665,285 bytes of local previews in either case. The revised run spent 49.65 s on global indexing and 23.50 s on regions. The standalone baseline took 85.57 s under different load. Do not infer a speedup from these runs. Warm median single-query latency was 13.72 vs 11.09 ms across 130 calls in each run. Extra crop work is real even when machine load masks it. The experimental padded batch changed Q08, so final search uses one text at a time.
 
-## Performance
+The verification script checks output consistency, not semantic correctness. In outputs/diagnostics.json deployed includes fusion. Raw and target-only are global prompt controls. The legacy Q05 study uses global scores only. No evaluation intervals or answers enter retrieval.
 
-Python 3.12, CPU, cached weights. Both 60 s clips decoded 1,800 frames each with 120 samples each and zero measured grid error. Indexing took 21.96 s including 1.05 s initialization, 8.98 s decoding/RGB conversion and 7.37 s vision inference including stacking. Preview work overlaps. The prior synchronous float16 trial took 30.11 s, a single-run comparison subject to CPU load. The vector index shrank from 496,110 to 252,516 bytes with frame numbers added. Preview JPEGs take 17,525,783 additional bytes. The contact sheet matched the previous JPEG byte for byte.
-
-Cold retrieval in a new process took 0.758 s from index initialization through the first experimental batch, excluding Python imports and file rendering. Warm single median 5.38 ms, p95 7.87 ms over 50 calls. Experimental batch of five median 20.13 ms over 30 calls. Matrix product only median 0.0109 ms over 100 calls. See outputs/metrics.json for means and component timings. Warm measurements include tokenization and argmax except for the matrix-only test.
-
-[CLIP paper](https://proceedings.mlr.press/v139/radford21a.html). MEVA footage by Kitware and IARPA, CC BY 4.0. See CREDIT.txt for original links and excerpt attribution. Result frames are resized and labeled.
+[CLIP paper](https://proceedings.mlr.press/v139/radford21a.html). MEVA by Kitware and IARPA, CC BY 4.0. See CREDIT.txt for source attribution. Evidence frames resized, paired and labeled.
